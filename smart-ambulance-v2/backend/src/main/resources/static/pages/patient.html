@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Patient Dashboard — Smart Ambulance</title>
+  <link rel="stylesheet" href="/css/style.css"/>
+</head>
+<body>
+<nav class="navbar">
+  <a class="navbar-brand" href="/index.html"><span class="icon">🚑</span>Smart <span>Ambulance</span></a>
+  <div class="navbar-right">
+    <span class="navbar-user"><span id="navName"></span><span class="badge-role PATIENT" style="margin-left:8px;">Patient</span></span>
+    <button class="btn btn-outline btn-sm" onclick="logout()">Logout</button>
+  </div>
+</nav>
+
+<div class="page">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;flex-wrap:wrap;gap:12px;">
+    <h1 class="page-title" style="margin:0;">👤 Patient Dashboard</h1>
+    <button class="btn btn-primary" id="reqBtn" onclick="toggleForm()">🚨 Request Ambulance</button>
+  </div>
+
+  <div id="alertBox" style="display:none;" class="alert"></div>
+  <div id="activeBanner" style="display:none;" class="emergency-banner">
+    <span class="banner-text">🚑 Active emergency in progress</span>
+    <span class="banner-status" id="bannerStatus"></span>
+  </div>
+
+  <!-- FORM -->
+  <div id="formCard" style="display:none;" class="card">
+    <h3 style="color:var(--red);font-size:17px;margin-bottom:18px;">🚨 New Emergency Request</h3>
+    <div class="two-col">
+      <div class="form-group"><label>Patient Name</label><input type="text" id="fName"/></div>
+      <div class="form-group"><label>Phone Number</label><input type="tel" id="fPhone" placeholder="+91 9876543210"/></div>
+    </div>
+    <div class="form-group"><label>Location / Address</label><input type="text" id="fLoc" placeholder="e.g. Near Shivaji Nagar, Pune"/></div>
+    <div class="two-col">
+      <div class="form-group"><label>Latitude</label><input type="number" id="fLat" value="18.5204" step="any"/></div>
+      <div class="form-group"><label>Longitude</label><input type="number" id="fLng" value="73.8567" step="any"/></div>
+    </div>
+    <div class="form-group">
+      <label>Emergency Level</label>
+      <select id="fLevel">
+        <option value="CRITICAL">🔴 Critical — Life Threatening</option>
+        <option value="HIGH">🟠 High — Serious Injury</option>
+        <option value="MEDIUM" selected>🟡 Medium — Moderate</option>
+      </select>
+    </div>
+    <div class="form-group"><label>Description (optional)</label><textarea id="fDesc" placeholder="Brief description…"></textarea></div>
+    <div style="display:flex;gap:10px;">
+      <button class="btn btn-primary" id="submitBtn" onclick="submitRequest()">🚨 Submit Emergency Request</button>
+      <button class="btn btn-outline" onclick="toggleForm()">Cancel</button>
+    </div>
+  </div>
+
+  <!-- LIST -->
+  <div class="card">
+    <h3>My Emergency Requests</h3>
+    <div id="listArea"><div class="loading"><div class="spinner"></div><p>Loading…</p></div></div>
+  </div>
+</div>
+
+<!-- MODAL -->
+<div id="modal" class="modal-overlay" style="display:none;" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modalTitle">Request Details</h3>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+  const user = JSON.parse(localStorage.getItem('amb_user')||'null');
+  if (!user || user.role !== 'PATIENT') location.href='/index.html';
+  document.getElementById('navName').textContent = user.name;
+
+  let requests = [], timer;
+
+  function logout(){ clearInterval(timer); localStorage.clear(); location.href='/index.html'; }
+
+  function showAlert(msg, type='error'){
+    const el=document.getElementById('alertBox');
+    el.className=`alert alert-${type}`; el.textContent=msg; el.style.display='flex';
+    if(type==='success') setTimeout(()=>el.style.display='none',4000);
+  }
+
+  function badge(v){ return `<span class="badge badge-${v}">${v.replace(/_/g,' ')}</span>`; }
+
+  function toggleForm(){
+    const f=document.getElementById('formCard');
+    const open=f.style.display!=='none';
+    f.style.display=open?'none':'block';
+    document.getElementById('reqBtn').textContent=open?'🚨 Request Ambulance':'✕ Cancel';
+    if(!open) document.getElementById('fName').value=user.name;
+  }
+
+  function render(){
+    const active=requests.find(r=>['PENDING','ASSIGNED','ON_THE_WAY'].includes(r.status));
+    const banner=document.getElementById('activeBanner');
+    if(active){
+      banner.style.display='flex';
+      document.getElementById('bannerStatus').textContent=active.status.replace(/_/g,' ');
+      document.getElementById('reqBtn').style.display='none';
+    } else {
+      banner.style.display='none';
+      document.getElementById('reqBtn').style.display='inline-flex';
+    }
+    const c=document.getElementById('listArea');
+    if(!requests.length){
+      c.innerHTML=`<div class="empty-state"><div class="empty-icon">🚑</div><p>No emergency requests yet.</p><p style="font-size:13px;margin-top:4px;color:var(--gray-400);">Click "Request Ambulance" to get started.</p></div>`;
+      return;
+    }
+    c.innerHTML=requests.map(r=>`
+      <div class="request-card ${r.emergencyLevel}" onclick="openModal(${r.id})">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+          <div>
+            <div style="font-weight:700;margin-bottom:4px;">Request #${r.id}</div>
+            <div style="font-size:13px;color:var(--gray-500);margin-bottom:8px;">${r.location}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">${badge(r.status)} ${badge(r.emergencyLevel)}</div>
+          </div>
+          <div style="text-align:right;font-size:13px;flex-shrink:0;">
+            ${r.ambulance?`<div style="color:var(--blue);font-weight:600;">🚑 ${r.ambulance.vehicleNumber}</div>`:`<div style="color:var(--red);">No ambulance yet</div>`}
+            <div style="color:var(--gray-400);margin-top:4px;">${new Date(r.createdAt).toLocaleString()}</div>
+          </div>
+        </div>
+      </div>`).join('');
+  }
+
+  function openModal(id){
+    const r=requests.find(x=>x.id===id); if(!r) return;
+    document.getElementById('modalTitle').textContent=`Request #${r.id}`;
+    document.getElementById('modalBody').innerHTML=`
+      <div style="margin-bottom:14px;">
+        <div class="info-row"><span class="lbl">Status</span><span class="val">${badge(r.status)}</span></div>
+        <div class="info-row"><span class="lbl">Emergency Level</span><span class="val">${badge(r.emergencyLevel)}</span></div>
+        <div class="info-row"><span class="lbl">Location</span><span class="val">${r.location}</span></div>
+        <div class="info-row"><span class="lbl">Description</span><span class="val">${r.description||'—'}</span></div>
+        <div class="info-row"><span class="lbl">Time</span><span class="val">${new Date(r.createdAt).toLocaleString()}</span></div>
+      </div>
+      ${r.ambulance?`<div style="background:var(--blue-light);border-radius:8px;padding:14px;margin-bottom:12px;">
+        <div style="font-weight:700;margin-bottom:10px;color:var(--blue);">🚑 Assigned Ambulance</div>
+        <div class="info-row"><span class="lbl">Vehicle No.</span><span class="val">${r.ambulance.vehicleNumber}</span></div>
+        <div class="info-row"><span class="lbl">Status</span><span class="val">${badge(r.ambulance.status)}</span></div>
+        <div class="info-row"><span class="lbl">Current GPS</span><span class="val">${r.ambulance.lat?.toFixed(4)}, ${r.ambulance.lng?.toFixed(4)}</span></div>
+        ${r.ambulance.driver?`<div class="info-row"><span class="lbl">Driver</span><span class="val">${r.ambulance.driver.name}</span></div>`:''}
+      </div>`:''}
+      ${r.hospital?`<div style="background:var(--green-light);border-radius:8px;padding:14px;">
+        <div style="font-weight:700;margin-bottom:10px;color:var(--green);">🏥 Assigned Hospital</div>
+        <div class="info-row"><span class="lbl">Name</span><span class="val">${r.hospital.name}</span></div>
+        <div class="info-row"><span class="lbl">Address</span><span class="val">${r.hospital.address}</span></div>
+        <div class="info-row"><span class="lbl">Available Beds</span><span class="val">${r.hospital.availableBeds}</span></div>
+        <div class="info-row"><span class="lbl">Phone</span><span class="val">${r.hospital.phone||'—'}</span></div>
+      </div>`:''}`;
+    document.getElementById('modal').style.display='flex';
+  }
+  function closeModal(){ document.getElementById('modal').style.display='none'; }
+
+  async function loadRequests(){ try{ requests=await api.getMyRequests(); render(); }catch(e){} }
+
+  async function submitRequest(){
+    const loc=document.getElementById('fLoc').value.trim();
+    const name=document.getElementById('fName').value.trim();
+    if(!loc||!name){ showAlert('Patient name and location are required.'); return; }
+    const btn=document.getElementById('submitBtn');
+    btn.disabled=true; btn.textContent='Submitting…';
+    try{
+      await api.createRequest({
+        patientName:name, patientPhone:document.getElementById('fPhone').value.trim(),
+        location:loc, lat:parseFloat(document.getElementById('fLat').value),
+        lng:parseFloat(document.getElementById('fLng').value),
+        emergencyLevel:document.getElementById('fLevel').value,
+        description:document.getElementById('fDesc').value.trim()
+      });
+      showAlert('Emergency request submitted! An ambulance is being assigned.','success');
+      document.getElementById('formCard').style.display='none';
+      document.getElementById('reqBtn').textContent='🚨 Request Ambulance';
+      await loadRequests();
+    }catch(e){ showAlert(e.message||'Failed to submit.'); }
+    finally{ btn.disabled=false; btn.textContent='🚨 Submit Emergency Request'; }
+  }
+
+  loadRequests();
+  timer=setInterval(loadRequests,8000);
+</script>
+</body>
+</html>

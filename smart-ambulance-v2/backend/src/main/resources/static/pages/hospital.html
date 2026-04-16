@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Hospital Dashboard — Smart Ambulance</title>
+  <link rel="stylesheet" href="/css/style.css"/>
+</head>
+<body>
+<nav class="navbar">
+  <a class="navbar-brand" href="/index.html"><span class="icon">🚑</span>Smart <span>Ambulance</span></a>
+  <div class="navbar-right">
+    <div class="navbar-user">Welcome, <strong id="nav-name">—</strong><span class="badge-role HOSPITAL" style="margin-left:6px">Hospital</span></div>
+    <button class="btn btn-outline btn-sm" onclick="logout()">Logout</button>
+  </div>
+</nav>
+<div class="page">
+  <h1 class="page-title">🏥 Hospital Dashboard</h1>
+  <div id="page-alert" class="alert" style="display:none"></div>
+  <div id="incoming-alert" class="alert alert-warning" style="display:none"></div>
+  <div class="stats-grid">
+    <div class="stat-card"><div class="stat-num" id="s-beds" style="color:var(--green)">—</div><div class="stat-label">Available Beds</div></div>
+    <div class="stat-card"><div class="stat-num" id="s-incoming" style="color:var(--red)">—</div><div class="stat-label">Incoming Now</div></div>
+    <div class="stat-card"><div class="stat-num" id="s-arrived" style="color:var(--purple)">—</div><div class="stat-label">Arrived</div></div>
+    <div class="stat-card"><div class="stat-num" id="s-total" style="color:var(--blue)">—</div><div class="stat-label">Total Requests</div></div>
+  </div>
+  <div class="two-col">
+    <div class="card">
+      <h3>Hospital Information</h3>
+      <div id="hosp-loading" class="loading" style="padding:24px"><div class="spinner"></div></div>
+      <div id="hosp-info" style="display:none"></div>
+    </div>
+    <div class="card">
+      <h3>All Hospitals — Bed Status</h3>
+      <div id="all-hosps-loading" class="loading" style="padding:24px"><div class="spinner"></div></div>
+      <div id="all-hosps-list" style="display:none"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Incoming Patients</h3>
+    <div id="req-loading" class="loading" style="padding:24px"><div class="spinner"></div></div>
+    <div id="req-list" style="display:none"></div>
+  </div>
+</div>
+<script src="/js/api.js"></script>
+<script>
+  const user = JSON.parse(localStorage.getItem('amb_user') || 'null');
+  if (!user || user.role !== 'HOSPITAL') { window.location.href = '/index.html'; }
+  document.getElementById('nav-name').textContent = user.name;
+  let allHospitals = [], hospital = null, requests = [];
+  async function loadData() {
+    try {
+      const [reqRes, hospRes] = await Promise.all([api.getHospitalRequests().catch(() => []), api.getHospitals().catch(() => [])]);
+      requests = reqRes || []; allHospitals = hospRes || [];
+      hospital = allHospitals.find(h => h.name === user.name) || allHospitals[0] || null;
+      renderStats(); renderHospitalInfo(); renderAllHospitals(); renderRequests();
+    } catch(e) { console.error(e); }
+  }
+  function renderStats() {
+    const incoming = requests.filter(r => ['ASSIGNED','ON_THE_WAY'].includes(r.status));
+    const arrived  = requests.filter(r => r.status === 'ARRIVED');
+    document.getElementById('s-beds').textContent     = hospital ? hospital.availableBeds : '—';
+    document.getElementById('s-incoming').textContent = incoming.length;
+    document.getElementById('s-arrived').textContent  = arrived.length;
+    document.getElementById('s-total').textContent    = requests.length;
+    const ia = document.getElementById('incoming-alert');
+    if (incoming.length > 0) { ia.textContent = `⚠️ ${incoming.length} ambulance(s) incoming — prepare emergency beds.`; ia.style.display = 'flex'; }
+    else { ia.style.display = 'none'; }
+  }
+  function renderHospitalInfo() {
+    document.getElementById('hosp-loading').style.display = 'none';
+    const el = document.getElementById('hosp-info'); el.style.display = 'block';
+    if (!hospital) { el.innerHTML = '<p style="color:var(--gray-400)">No hospital data.</p>'; return; }
+    el.innerHTML = `
+      <div class="info-row"><span class="lbl">Name</span><span class="val">${hospital.name}</span></div>
+      <div class="info-row"><span class="lbl">Address</span><span class="val" style="max-width:200px;text-align:right">${hospital.address}</span></div>
+      <div class="info-row"><span class="lbl">Phone</span><span class="val">${hospital.phone||'—'}</span></div>
+      <div class="info-row"><span class="lbl">Available Beds</span>
+        <span class="val" style="font-size:22px;font-weight:700;color:${hospital.availableBeds > 5 ? 'var(--green)' : 'var(--red)'}">${hospital.availableBeds}</span>
+      </div>
+      <div style="margin-top:14px;">
+        <label style="font-size:13px;font-weight:600;color:var(--gray-600);display:block;margin-bottom:6px;">Update Bed Count</label>
+        <div class="bed-control">
+          <button class="btn btn-secondary btn-sm" onclick="changeBeds(-1)">−</button>
+          <input type="number" id="bed-input" value="${hospital.availableBeds}" min="0" style="width:70px;padding:7px;border:1px solid var(--gray-300);border-radius:6px;font-size:15px;font-weight:600;text-align:center;"/>
+          <button class="btn btn-secondary btn-sm" onclick="changeBeds(1)">+</button>
+          <button class="btn btn-success btn-sm" onclick="saveBeds()">Save</button>
+        </div>
+      </div>`;
+  }
+  function renderAllHospitals() {
+    document.getElementById('all-hosps-loading').style.display = 'none';
+    const el = document.getElementById('all-hosps-list'); el.style.display = 'block';
+    el.innerHTML = allHospitals.map(h => `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--gray-100);font-size:13px;">
+        <div><div style="font-weight:600">${h.name}</div><div style="color:var(--gray-400);font-size:12px">${h.address}</div></div>
+        <div style="text-align:right;">
+          <div style="font-size:18px;font-weight:700;color:${h.availableBeds>5?'var(--green)':h.availableBeds>0?'var(--orange)':'var(--red)'}">${h.availableBeds}</div>
+          <div style="font-size:11px;color:var(--gray-400)">beds</div>
+        </div>
+      </div>`).join('');
+  }
+  function renderRequests() {
+    document.getElementById('req-loading').style.display = 'none';
+    const el = document.getElementById('req-list'); el.style.display = 'block';
+    if (!requests.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">🏥</div><p>No incoming patients.</p></div>'; return; }
+    el.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>#ID</th><th>Patient</th><th>Phone</th><th>Location</th><th>Level</th><th>Status</th><th>Ambulance</th><th>Time</th></tr></thead>
+      <tbody>${requests.map(r => `<tr>
+        <td>#${r.id}</td><td>${r.patientName||'—'}</td><td>${r.patientPhone||'—'}</td>
+        <td style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.location}</td>
+        <td>${badge(r.emergencyLevel)}</td><td>${badge(r.status)}</td>
+        <td>${r.ambulance ? r.ambulance.vehicleNumber : '—'}</td>
+        <td style="font-size:12px;color:var(--gray-400)">${fmtDate(r.createdAt)}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
+  }
+  function changeBeds(delta) { const i = document.getElementById('bed-input'); if(i) i.value = Math.max(0,(parseInt(i.value)||0)+delta); }
+  async function saveBeds() {
+    if (!hospital) return;
+    const val = parseInt(document.getElementById('bed-input').value);
+    if (isNaN(val)||val<0) { showAlert('Invalid bed count','error'); return; }
+    try { await api.updateBeds(hospital.id, val); showAlert('✅ Bed count updated to '+val,'success'); loadData(); }
+    catch(e) { showAlert('⚠️ '+e.message,'error'); }
+  }
+  function showAlert(msg,type) { const el=document.getElementById('page-alert'); el.className='alert alert-'+type; el.textContent=msg; el.style.display='flex'; setTimeout(()=>{el.style.display='none';},4000); }
+  function badge(v) { return `<span class="badge badge-${v}">${v.replace(/_/g,' ')}</span>`; }
+  function fmtDate(d) { return d ? new Date(d).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '—'; }
+  function logout() { localStorage.clear(); window.location.href = '/index.html'; }
+  loadData(); setInterval(loadData, 8000);
+</script>
+</body>
+</html>

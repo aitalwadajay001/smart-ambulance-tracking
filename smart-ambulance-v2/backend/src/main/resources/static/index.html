@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Smart Ambulance — Login</title>
+  <link rel="stylesheet" href="/css/style.css"/>
+</head>
+<body>
+<div class="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <div class="logo-icon">🚑</div>
+      <h1>Smart Ambulance</h1>
+      <p>Emergency Tracking System</p>
+    </div>
+
+    <div id="alertBox" style="display:none;" class="alert"></div>
+
+    <!-- LOGIN -->
+    <div id="loginSection">
+      <div class="form-group">
+        <label>Email Address</label>
+        <input type="email" id="loginEmail" placeholder="admin@ambulance.com" autocomplete="email"/>
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="loginPassword" placeholder="password123" autocomplete="current-password"/>
+      </div>
+      <button class="btn btn-primary btn-full" id="loginBtn" onclick="doLogin()">🔐 Sign In</button>
+      <div class="auth-footer">Don't have an account? <a href="#" onclick="toggleForm(true)">Register here</a></div>
+      <div style="margin-top:22px;padding-top:16px;border-top:1px solid var(--gray-200);">
+        <p style="font-size:11px;color:var(--gray-400);font-weight:600;text-align:center;margin-bottom:10px;letter-spacing:1px;">QUICK LOGIN — DEMO ACCOUNTS</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <button class="btn btn-secondary btn-sm" onclick="fillLogin('admin@ambulance.com')">🛠 Admin</button>
+          <button class="btn btn-secondary btn-sm" onclick="fillLogin('driver1@ambulance.com')">🚗 Driver</button>
+          <button class="btn btn-secondary btn-sm" onclick="fillLogin('patient1@test.com')">👤 Patient</button>
+          <button class="btn btn-secondary btn-sm" onclick="fillLogin('kems@hospital.com')">🏥 Hospital</button>
+        </div>
+        <p style="font-size:11px;color:var(--gray-400);text-align:center;margin-top:8px;">All passwords: <strong>password123</strong></p>
+      </div>
+    </div>
+
+    <!-- REGISTER -->
+    <div id="registerSection" style="display:none;">
+      <div class="form-group">
+        <label>Full Name</label>
+        <input type="text" id="regName" placeholder="e.g. Arjun Kulkarni"/>
+      </div>
+      <div class="form-group">
+        <label>Email Address</label>
+        <input type="email" id="regEmail" placeholder="you@example.com"/>
+      </div>
+      <div class="form-group">
+        <label>Phone Number</label>
+        <input type="tel" id="regPhone" placeholder="+91 9876543210"/>
+      </div>
+      <div class="form-group">
+        <label>Register As</label>
+        <select id="regRole">
+          <option value="PATIENT">Patient</option>
+          <option value="DRIVER">Ambulance Driver</option>
+          <option value="HOSPITAL">Hospital Staff</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="regPassword" placeholder="Min. 6 characters"/>
+      </div>
+      <button class="btn btn-primary btn-full" onclick="doRegister()">✅ Create Account</button>
+      <div class="auth-footer">Already have an account? <a href="#" onclick="toggleForm(false)">Sign in</a></div>
+    </div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+  (function () {
+    const u = localStorage.getItem('amb_user');
+    if (u) redirect(JSON.parse(u).role);
+  })();
+
+  function redirect(role) {
+    const map = { ADMIN:'/pages/admin.html', DRIVER:'/pages/driver.html',
+                  PATIENT:'/pages/patient.html', HOSPITAL:'/pages/hospital.html' };
+    window.location.href = map[role] || '/index.html';
+  }
+
+  function fillLogin(email) {
+    document.getElementById('loginEmail').value = email;
+    document.getElementById('loginPassword').value = 'password123';
+  }
+
+  function toggleForm(reg) {
+    document.getElementById('loginSection').style.display    = reg ? 'none'  : 'block';
+    document.getElementById('registerSection').style.display = reg ? 'block' : 'none';
+    hideAlert();
+  }
+
+  function showAlert(msg, type='error') {
+    const el = document.getElementById('alertBox');
+    el.className = `alert alert-${type}`;
+    el.textContent = msg;
+    el.style.display = 'flex';
+  }
+  function hideAlert() { document.getElementById('alertBox').style.display = 'none'; }
+
+  async function doLogin() {
+    const email = document.getElementById('loginEmail').value.trim();
+    const pass  = document.getElementById('loginPassword').value;
+    if (!email || !pass) { showAlert('Enter email and password.'); return; }
+    const btn = document.getElementById('loginBtn');
+    btn.disabled = true; btn.textContent = 'Signing in…';
+    hideAlert();
+    try {
+      const d = await api.login(email, pass);
+      localStorage.setItem('amb_token', d.token);
+      localStorage.setItem('amb_user', JSON.stringify({ id:d.userId, name:d.name, email:d.email, role:d.role }));
+      redirect(d.role);
+    } catch(e) {
+      showAlert(e.message || 'Invalid credentials.');
+      btn.disabled = false; btn.textContent = '🔐 Sign In';
+    }
+  }
+
+  async function doRegister() {
+    const name = document.getElementById('regName').value.trim();
+    const email = document.getElementById('regEmail').value.trim();
+    const phone = document.getElementById('regPhone').value.trim();
+    const role  = document.getElementById('regRole').value;
+    const password = document.getElementById('regPassword').value;
+    if (!name||!email||!password) { showAlert('Name, email and password are required.'); return; }
+    if (password.length < 6) { showAlert('Password must be at least 6 characters.'); return; }
+    try {
+      await api.register({ name, email, phone, role, password });
+      showAlert('Account created! Please sign in.', 'success');
+      toggleForm(false);
+      document.getElementById('loginEmail').value = email;
+    } catch(e) { showAlert(e.message || 'Registration failed.'); }
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const reg = document.getElementById('registerSection').style.display !== 'none';
+    reg ? doRegister() : doLogin();
+  });
+</script>
+</body>
+</html>

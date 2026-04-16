@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Admin Dashboard — Smart Ambulance</title>
+  <link rel="stylesheet" href="/css/style.css"/>
+</head>
+<body>
+<nav class="navbar">
+  <a class="navbar-brand" href="/index.html"><span class="icon">🚑</span>Smart <span>Ambulance</span></a>
+  <div class="navbar-right">
+    <div class="navbar-user">Welcome, <strong id="nav-name">—</strong><span class="badge-role ADMIN" style="margin-left:6px">Admin</span></div>
+    <button class="btn btn-outline btn-sm" onclick="logout()">Logout</button>
+  </div>
+</nav>
+<div class="page">
+  <h1 class="page-title">🛠️ Admin Dashboard</h1>
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('overview',this)">📊 Overview</button>
+    <button class="tab" onclick="switchTab('requests',this)">🆘 Requests</button>
+    <button class="tab" onclick="switchTab('ambulances',this)">🚑 Ambulances</button>
+    <button class="tab" onclick="switchTab('hospitals',this)">🏥 Hospitals</button>
+    <button class="tab" onclick="switchTab('users',this)">👤 Users</button>
+  </div>
+
+  <!-- OVERVIEW -->
+  <div id="tab-overview">
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-num" id="s-total-req" style="color:var(--red)">—</div><div class="stat-label">Total Requests</div></div>
+      <div class="stat-card"><div class="stat-num" id="s-pending" style="color:var(--orange)">—</div><div class="stat-label">Pending</div></div>
+      <div class="stat-card"><div class="stat-num" id="s-active" style="color:var(--blue)">—</div><div class="stat-label">Active Now</div></div>
+      <div class="stat-card"><div class="stat-num" id="s-avail-amb" style="color:var(--green)">—</div><div class="stat-label">Ambulances Available</div></div>
+      <div class="stat-card"><div class="stat-num" id="s-total-amb" style="color:var(--gray-700)">—</div><div class="stat-label">Total Ambulances</div></div>
+      <div class="stat-card"><div class="stat-num" id="s-hospitals" style="color:var(--purple)">—</div><div class="stat-label">Hospitals</div></div>
+      <div class="stat-card"><div class="stat-num" id="s-users" style="color:var(--blue)">—</div><div class="stat-label">Registered Users</div></div>
+    </div>
+    <div class="card">
+      <h3>Recent Requests (last 10)</h3>
+      <div id="recent-loading" class="loading" style="padding:24px"><div class="spinner"></div></div>
+      <div id="recent-table" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- REQUESTS -->
+  <div id="tab-requests" style="display:none">
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+        <h3 style="margin:0">All Emergency Requests</h3>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="req-filter" onchange="filterRequests()" style="padding:7px 10px;border:1px solid var(--gray-300);border-radius:6px;font-size:13px;">
+            <option value="">All Status</option>
+            <option value="PENDING">Pending</option><option value="ASSIGNED">Assigned</option>
+            <option value="ON_THE_WAY">On The Way</option><option value="ARRIVED">Arrived</option><option value="COMPLETED">Completed</option>
+          </select>
+          <span id="req-filter-count" style="font-size:13px;color:var(--gray-400)"></span>
+        </div>
+      </div>
+      <div id="req-loading" class="loading" style="padding:24px"><div class="spinner"></div></div>
+      <div id="req-table" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- AMBULANCES -->
+  <div id="tab-ambulances" style="display:none">
+    <div class="card">
+      <h3>All Ambulances</h3>
+      <div id="amb-loading" class="loading" style="padding:24px"><div class="spinner"></div></div>
+      <div id="amb-table" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- HOSPITALS -->
+  <div id="tab-hospitals" style="display:none">
+    <div class="card">
+      <h3>All Hospitals</h3>
+      <div id="hosp-loading" class="loading" style="padding:24px"><div class="spinner"></div></div>
+      <div id="hosp-table" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- USERS -->
+  <div id="tab-users" style="display:none">
+    <div class="card">
+      <h3>All Registered Users</h3>
+      <div id="users-loading" class="loading" style="padding:24px"><div class="spinner"></div></div>
+      <div id="users-table" style="display:none"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+  const user = JSON.parse(localStorage.getItem('amb_user') || 'null');
+  if (!user || user.role !== 'ADMIN') { window.location.href = '/index.html'; }
+  document.getElementById('nav-name').textContent = user.name;
+  let allRequests=[], allAmbulances=[], allHospitals=[], allUsers=[];
+
+  async function loadAll() {
+    try {
+      const [stats, reqs, ambs, hosps, users] = await Promise.all([
+        api.adminDashboard(), api.adminRequests(), api.adminAmbulances(),
+        api.getHospitals(), api.adminUsers()
+      ]);
+      allRequests=reqs||[]; allAmbulances=ambs||[]; allHospitals=hosps||[]; allUsers=users||[];
+      renderStats(stats); renderRecent(); renderRequests(); renderAmbulances(); renderHospitals(); renderUsers();
+    } catch(e) { console.error('Admin load error:',e); }
+  }
+
+  function renderStats(s) {
+    document.getElementById('s-total-req').textContent  = s.totalRequests;
+    document.getElementById('s-pending').textContent    = s.pendingRequests;
+    document.getElementById('s-active').textContent     = s.activeRequests;
+    document.getElementById('s-avail-amb').textContent  = s.availableAmbulances+' / '+s.totalAmbulances;
+    document.getElementById('s-total-amb').textContent  = s.totalAmbulances;
+    document.getElementById('s-hospitals').textContent  = s.totalHospitals;
+    document.getElementById('s-users').textContent      = s.totalUsers;
+  }
+
+  function renderRecent() {
+    document.getElementById('recent-loading').style.display = 'none';
+    const el = document.getElementById('recent-table'); el.style.display = 'block';
+    const top10 = allRequests.slice(0,10);
+    if (!top10.length) { el.innerHTML='<div class="empty-state"><div class="empty-icon">📋</div><p>No requests yet.</p></div>'; return; }
+    el.innerHTML = makeReqTable(top10);
+  }
+
+  function renderRequests() {
+    document.getElementById('req-loading').style.display = 'none';
+    document.getElementById('req-table').style.display = 'block';
+    filterRequests();
+  }
+
+  function filterRequests() {
+    const filter = document.getElementById('req-filter').value;
+    const filtered = filter ? allRequests.filter(r=>r.status===filter) : allRequests;
+    document.getElementById('req-filter-count').textContent = filtered.length+' records';
+    const el = document.getElementById('req-table');
+    if (!filtered.length) { el.innerHTML='<div class="empty-state"><div class="empty-icon">📋</div><p>No matching requests.</p></div>'; return; }
+    el.innerHTML = makeReqTable(filtered);
+  }
+
+  function makeReqTable(rows) {
+    return `<div class="table-wrap"><table>
+      <thead><tr><th>#ID</th><th>Patient</th><th>Location</th><th>Level</th><th>Status</th><th>Ambulance</th><th>Hospital</th><th>Time</th></tr></thead>
+      <tbody>${rows.map(r=>`<tr>
+        <td>#${r.id}</td><td>${r.patientName||'—'}</td>
+        <td style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.location}</td>
+        <td>${badge(r.emergencyLevel)}</td><td>${badge(r.status)}</td>
+        <td>${r.ambulance?r.ambulance.vehicleNumber:'<span style="color:var(--gray-400)">—</span>'}</td>
+        <td>${r.hospital?r.hospital.name.split(' ')[0]+'…':'<span style="color:var(--gray-400)">—</span>'}</td>
+        <td style="font-size:12px;color:var(--gray-400)">${fmtDate(r.createdAt)}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function renderAmbulances() {
+    document.getElementById('amb-loading').style.display = 'none';
+    const el = document.getElementById('amb-table'); el.style.display = 'block';
+    if (!allAmbulances.length) { el.innerHTML='<div class="empty-state"><div class="empty-icon">🚑</div><p>No ambulances.</p></div>'; return; }
+    el.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>#ID</th><th>Vehicle No.</th><th>Driver</th><th>Status</th><th>GPS Lat</th><th>GPS Lng</th></tr></thead>
+      <tbody>${allAmbulances.map(a=>`<tr>
+        <td>${a.id}</td><td style="font-weight:600">${a.vehicleNumber}</td>
+        <td>${a.driver?a.driver.name:'<span style="color:var(--gray-400)">Unassigned</span>'}</td>
+        <td>${badge(a.status)}</td>
+        <td style="font-family:monospace;font-size:13px">${a.lat.toFixed(4)}</td>
+        <td style="font-family:monospace;font-size:13px">${a.lng.toFixed(4)}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function renderHospitals() {
+    document.getElementById('hosp-loading').style.display = 'none';
+    const el = document.getElementById('hosp-table'); el.style.display = 'block';
+    if (!allHospitals.length) { el.innerHTML='<div class="empty-state"><div class="empty-icon">🏥</div><p>No hospitals.</p></div>'; return; }
+    el.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>#ID</th><th>Name</th><th>Address</th><th>Beds</th><th>Phone</th></tr></thead>
+      <tbody>${allHospitals.map(h=>`<tr>
+        <td>${h.id}</td><td style="font-weight:600">${h.name}</td>
+        <td style="font-size:13px;color:var(--gray-500)">${h.address}</td>
+        <td><span style="font-size:18px;font-weight:700;color:${h.availableBeds>5?'var(--green)':h.availableBeds>0?'var(--orange)':'var(--red)'}">${h.availableBeds}</span></td>
+        <td style="font-size:13px">${h.phone||'—'}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function renderUsers() {
+    document.getElementById('users-loading').style.display = 'none';
+    const el = document.getElementById('users-table'); el.style.display = 'block';
+    if (!allUsers.length) { el.innerHTML='<div class="empty-state"><div class="empty-icon">👤</div><p>No users.</p></div>'; return; }
+    const rc = {ADMIN:'var(--orange)',DRIVER:'var(--red)',PATIENT:'var(--blue)',HOSPITAL:'var(--green)'};
+    el.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>#ID</th><th>Name</th><th>Email</th><th>Role</th><th>Phone</th></tr></thead>
+      <tbody>${allUsers.map(u=>`<tr>
+        <td>${u.id}</td><td style="font-weight:600">${u.name}</td>
+        <td style="font-size:13px">${u.email}</td>
+        <td><span style="font-weight:700;color:${rc[u.role]}">${u.role}</span></td>
+        <td style="font-size:13px">${u.phone||'—'}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function switchTab(name, btn) {
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    btn.classList.add('active');
+    ['overview','requests','ambulances','hospitals','users'].forEach(t=>{
+      document.getElementById('tab-'+t).style.display = t===name ? 'block' : 'none';
+    });
+  }
+
+  function badge(v) { return v ? `<span class="badge badge-${v}">${v.replace(/_/g,' ')}</span>` : '—'; }
+  function fmtDate(d) { return d ? new Date(d).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '—'; }
+  function logout() { localStorage.clear(); window.location.href = '/index.html'; }
+
+  loadAll();
+  setInterval(loadAll, 10000);
+</script>
+</body>
+</html>
